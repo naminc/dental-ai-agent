@@ -17,6 +17,7 @@ data/vector_db/openai/
 frontend/nextjs-app/node_modules/
 frontend/nextjs-app/.next/
 frontend/nextjs-app/out/
+frontend/nextjs-app/tsconfig.tsbuildinfo
 
 # IDE
 .vscode/

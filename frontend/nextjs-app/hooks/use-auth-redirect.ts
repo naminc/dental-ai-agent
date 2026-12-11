@@ -15,9 +15,10 @@ export function useAuthRedirect() {
     const token = initialize();
     if (token) {
       router.replace("/");
-    } else {
-      setIsCheckingAuth(false);
+      return;
     }
+    const task = window.setTimeout(() => setIsCheckingAuth(false), 0);
+    return () => window.clearTimeout(task);
   }, [router, initialize]);
 
   return { isCheckingAuth };

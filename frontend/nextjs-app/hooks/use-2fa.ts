@@ -39,10 +39,7 @@ export function use2FA() {
 
   // Fetch 2FA Status When Mount
   useEffect(() => {
-    if (!token) {
-      setIsLoading(false);
-      return;
-    }
+    if (!token) return;
 
     (async () => {
       try {
@@ -168,7 +165,7 @@ export function use2FA() {
   // Return
   return {
     isEnabled,
-    isLoading,
+    isLoading: Boolean(token) && isLoading,
     isVerifying,
     showSetup,
     showDisable,

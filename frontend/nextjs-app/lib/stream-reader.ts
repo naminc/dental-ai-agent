@@ -1,9 +1,10 @@
-import type { Source } from "@/hooks/use-dental-chat";
+import type { Source } from "@/lib/chat-types";
 
 // Type Definitions
 export interface StreamCallbacks {
   onToken: (accumulated: string) => void;
   onDone: (sources: Source[], rewrittenQuery: string) => void;
+  onError?: (message: string) => void;
 }
 
 /**
@@ -13,14 +14,15 @@ export interface StreamCallbacks {
  */
 export async function readChatStream(
   response: Response,
-  { onToken, onDone }: StreamCallbacks,
+  { onToken, onDone, onError }: StreamCallbacks,
 ): Promise<void> {
   const reader = response.body?.getReader();
-  if (!reader) return;
+  if (!reader) throw new Error("Không nhận được luồng trả lời từ máy chủ");
 
   const decoder = new TextDecoder();
   let accumulated = "";
   let buffer = "";
+  let completed = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -35,18 +37,25 @@ export async function readChatStream(
       const dataStr = line.slice(6).trim();
       if (!dataStr) continue;
 
+      let data;
       try {
-        const data = JSON.parse(dataStr);
-
-        if (data.token) {
-          accumulated += data.token;
-          onToken(accumulated);
-        } else if (data.done) {
-          onDone(data.sources ?? [], data.rewritten_query ?? "");
-        }
+        data = JSON.parse(dataStr);
       } catch (e) {
         console.error("Lỗi parse JSON chunk:", e, dataStr);
+        continue;
+      }
+
+      if (data.error) {
+        onError?.(data.error);
+        throw new Error(data.error);
+      } else if (data.token) {
+        accumulated += data.token;
+        onToken(accumulated);
+      } else if (data.done) {
+        completed = true;
+        onDone(data.sources ?? [], data.rewritten_query ?? "");
       }
     }
   }
+  if (!completed) throw new Error("Luồng trả lời đã kết thúc trước khi hoàn tất");
 }

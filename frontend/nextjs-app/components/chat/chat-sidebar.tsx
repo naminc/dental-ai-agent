@@ -31,7 +31,7 @@ import {
   UserCog,
 } from "lucide-react";
 import { ToothIcon } from "@/components/icons/tooth-icon";
-import type { ChatSession } from "@/hooks/use-dental-chat";
+import type { ChatSession } from "@/lib/chat-types";
 import type { UserInfo } from "@/stores/use-auth-store";
 import { APP_CONFIG, UI_MESSAGES } from "@/lib/constants";
 

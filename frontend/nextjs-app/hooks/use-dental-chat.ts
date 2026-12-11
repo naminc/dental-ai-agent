@@ -4,46 +4,12 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores/use-auth-store";
 import { useThemeStore } from "@/stores/use-theme-store";
-import { APP_CONFIG, UI_MESSAGES } from "@/lib/constants";
+import { UI_MESSAGES } from "@/lib/constants";
+import type { Message, ChatSession } from "@/lib/chat-types";
+import { listChatSessions, listChatMessages, deleteChatSession, clearChatSessions, sendChatMessage } from "@/lib/chat-api";
 import { validateToken, validateChatInput, confirmAction } from "@/lib/validators";
 import { readChatStream } from "@/lib/stream-reader";
 
-// Type Definitions
-export interface Source {
-  id: string;
-  title: string;
-  section: string;
-  summary: string;
-  content: string;
-  source: string;
-  source_name: string;
-  metadata: {
-    disease: string;
-    source: string;
-    topic: string;
-  };
-}
-
-// Message Type
-export interface Message {
-  role: "user" | "assistant";
-  content: string;
-  sources?: Source[];
-  rewrittenQuery?: string;
-}
-
-// Chat Session Type
-export interface ChatSession {
-  id: string;
-  title: string;
-  messages: Message[];
-  updatedAt: number;
-}
-
-// API Base URL
-const API_BASE_URL = `${APP_CONFIG.API_URL}`;
-
-// Dental Chat Hook
 export function useDentalChat() {
   const router = useRouter();
   const { initialize, clearToken, fetchProfile } = useAuthStore();
@@ -73,9 +39,7 @@ export function useDentalChat() {
       }
 
       try {
-        const response = await fetch(`${API_BASE_URL}/chat/sessions`, {
-          headers: { Authorization: `Bearer ${currentToken}` },
-        });
+        const response = await listChatSessions(currentToken);
         if (response.ok) {
           const data = await response.json();
           setSessions(data);
@@ -93,7 +57,7 @@ export function useDentalChat() {
       setIsCheckingAuth(false);
     };
     fetchSessions();
-  }, [router, initialize, clearToken, initTheme]);
+  }, [router, initialize, clearToken, initTheme, fetchProfile]);
 
   // Auto scroll when new message is added
   const lastMessageContent = currentMessages[currentMessages.length - 1]?.content ?? "";
@@ -124,10 +88,7 @@ export function useDentalChat() {
       const session = sessions.find((s) => s.id === sessionId);
       if (session && (!session.messages || session.messages.length === 0)) {
         try {
-          const res = await fetch(
-            `${API_BASE_URL}/chat/sessions/${sessionId}/messages`,
-            { headers: { Authorization: `Bearer ${currentToken}` } },
-          );
+          const res = await listChatMessages(currentToken, sessionId);
           if (res.ok) {
             const msgs = await res.json();
             setSessions((prev) =>
@@ -151,10 +112,7 @@ export function useDentalChat() {
       if (!confirmAction("Bạn có chắc chắn muốn xóa cuộc trò chuyện này?")) return;
 
       try {
-        const response = await fetch(`${API_BASE_URL}/chat/sessions/${id}`, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${currentToken}` },
-        });
+        const response = await deleteChatSession(currentToken, id);
 
         if (response.ok) {
           setSessions((prev) => prev.filter((s) => s.id !== id));
@@ -176,10 +134,7 @@ export function useDentalChat() {
     if (!confirmAction("Hành động này sẽ xóa vĩnh viễn toàn bộ lịch sử chat. Bạn có chắc không?")) return;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/chat/sessions`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${currentToken}` },
-      });
+      const response = await clearChatSessions(currentToken);
 
       if (response.ok) {
         setSessions([]);
@@ -245,18 +200,9 @@ export function useDentalChat() {
       setIsLoading(true);
 
       try {
-        const response = await fetch(`${API_BASE_URL}/chat`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${currentToken}`,
-          },
-          body: JSON.stringify({
-            session_id: sessionId,
-            user_question: userMessage.content,
-            chat_history: currentHistory.map((m) => ({ role: m.role, content: m.content })),
-          }),
-        });
+        const response = await sendChatMessage(
+          currentToken, sessionId, userMessage.content, currentHistory,
+        );
 
         if (!response.ok) {
           if (response.status === 401) {
@@ -281,7 +227,9 @@ export function useDentalChat() {
         const sid = sessionId;
         updateLastAssistantMessage(sid, () => ({
           role: "assistant",
-          content: UI_MESSAGES.ERROR_CONNECTION,
+          content: error instanceof Error && !error.message.startsWith("API error:")
+            ? error.message
+            : UI_MESSAGES.ERROR_CONNECTION,
         }));
       } finally {
         setIsLoading(false);

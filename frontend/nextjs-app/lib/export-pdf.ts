@@ -1,4 +1,4 @@
-import type { Source } from "@/hooks/use-dental-chat";
+import type { Source } from "@/lib/chat-types";
 
 // Type Definitions
 interface ExportData {

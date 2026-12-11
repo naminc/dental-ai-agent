@@ -9,71 +9,17 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from src.agent.chatbot import DentalChatbot
-from src.database.database import SessionLocal, get_db
-from src.database import models
+from src.database.database import get_db
 from src.auth.utils import get_current_user
 
 from src.chat.schemas import ChatRequest
+from src.chat import repository
 from src.chat.dependencies import get_chatbot
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
-
-# Lưu message vào database
-def _save_message(
-    db: Session,
-    session_id: str,
-    user_id: int,
-    role: str,
-    content: str,
-    sources: list | None = None,
-    rewritten_query: str | None = None,
-) -> None:
-    try:
-        if not db.query(models.ChatSession).filter(models.ChatSession.id == session_id).first():
-            db.add(models.ChatSession(
-                id=session_id,
-                user_id=user_id,
-                title=content[:50] + "..." if len(content) > 50 else content,
-            ))
-            db.flush()
-
-        db.add(models.Message(
-            session_id=session_id,
-            role=role,
-            content=content,
-            sources=json.dumps(sources, ensure_ascii=False) if sources else None,
-            rewritten_query=rewritten_query,
-        ))
-        db.commit()
-    except Exception as e:
-        db.rollback()
-        logger.exception("LỖI DATABASE khi lưu message: %s", e)
-
-
-def _save_message_in_new_session(
-    session_id: str,
-    user_id: int,
-    role: str,
-    content: str,
-    sources: list | None = None,
-    rewritten_query: str | None = None,
-) -> None:
-    """Mở DB session mới chỉ để lưu 1 message rồi đóng ngay.
-
-    Dùng khi đang stream — không thể giữ session từ Depends(get_db) suốt thời gian
-    stream LLM (10–30s) vì sẽ chiếm connection pool và dễ bị MySQL wait_timeout cắt.
-    """
-    db = SessionLocal()
-    try:
-        _save_message(db, session_id, user_id, role, content, sources, rewritten_query)
-    finally:
-        db.close()
-
-
-# Chat
 
 @router.post("")
 async def chat(
@@ -92,10 +38,16 @@ async def chat(
     )
 
     # Lưu user message vào database
-    await asyncio.to_thread(
-        _save_message_in_new_session,
-        session_id, user_id, "user", user_question,
-    )
+    try:
+        await asyncio.to_thread(
+            repository.save_message_in_new_session,
+            session_id, user_id, "user", user_question,
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="Không có quyền truy cập cuộc hội thoại")
+    except Exception:
+        logger.exception("Lỗi lưu câu hỏi (session=%s)", session_id)
+        raise HTTPException(status_code=503, detail="Không thể lưu câu hỏi")
 
     async def stream() -> AsyncIterator[bytes]:
         full_answer = ""
@@ -118,10 +70,15 @@ async def chat(
                     sources = item.get("sources", [])
                     rewritten_query = item.get("rewritten_query", "")
 
-            await asyncio.to_thread(
-                _save_message_in_new_session,
-                session_id, user_id, "assistant", full_answer, sources, rewritten_query,
-            )
+            try:
+                await asyncio.to_thread(
+                    repository.save_message_in_new_session,
+                    session_id, user_id, "assistant", full_answer, sources, rewritten_query,
+                )
+            except Exception:
+                logger.exception("Lỗi lưu câu trả lời (session=%s)", session_id)
+                yield f"data: {json.dumps({'error': 'Không thể lưu câu trả lời. Vui lòng thử lại.'}, ensure_ascii=False)}\n\n".encode("utf-8")
+                return
 
             yield f"data: {json.dumps({'done': True, 'sources': sources, 'rewritten_query': rewritten_query}, ensure_ascii=False)}\n\n".encode("utf-8")
 
@@ -148,90 +105,45 @@ def get_sessions(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    return (
-        db.query(models.ChatSession)
-        .filter(models.ChatSession.user_id == current_user.id)
-        .order_by(models.ChatSession.updated_at.desc())
-        .all()
-    )
+    return repository.list_sessions(db, current_user.id)
 
 
-# Lấy danh sách messages
 @router.get("/sessions/{session_id}/messages")
 def get_messages(
     session_id: str,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    session = (
-        db.query(models.ChatSession)
-        .filter(models.ChatSession.id == session_id, models.ChatSession.user_id == current_user.id)
-        .first()
-    )
-    if not session:
+    messages = repository.list_messages(db, session_id, current_user.id)
+    if messages is None:
         raise HTTPException(status_code=404)
-
-    msgs = (
-        db.query(models.Message)
-        .filter(models.Message.session_id == session_id)
-        .order_by(models.Message.created_at.asc())
-        .all()
-    )
-    return [
-        {
-            "role": m.role,
-            "content": m.content,
-            "sources": json.loads(m.sources) if m.sources else None,
-        }
-        for m in msgs
-    ]
+    return messages
 
 
-# Xóa session
 @router.delete("/sessions/{session_id}")
 def delete_session(
     session_id: str,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    session = (
-        db.query(models.ChatSession)
-        .filter(models.ChatSession.id == session_id, models.ChatSession.user_id == current_user.id)
-        .first()
-    )
-    if not session:
-        raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hội thoại để xóa")
-
     try:
-        db.query(models.Message).filter(models.Message.session_id == session_id).delete()
-        db.delete(session)
-        db.commit()
-        return {"message": "Đã xóa cuộc hội thoại thành công"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Lỗi khi xóa: {e}")
+        deleted = repository.delete_session(db, session_id, current_user.id)
+    except Exception as exc:
+        logger.exception("Lỗi xóa cuộc hội thoại")
+        raise HTTPException(status_code=500, detail=f"Lỗi khi xóa: {exc}")
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hội thoại để xóa")
+    return {"message": "Đã xóa cuộc hội thoại thành công"}
 
 
-# Xóa tất cả sessions
 @router.delete("/sessions")
 def clear_all_sessions(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
     try:
-        session_ids = [
-            s[0]
-            for s in db.query(models.ChatSession.id)
-            .filter(models.ChatSession.user_id == current_user.id)
-            .all()
-        ]
-
-        db.query(models.Message).filter(models.Message.session_id.in_(session_ids)).delete(synchronize_session=False)
-        db.query(models.ChatSession).filter(models.ChatSession.user_id == current_user.id).delete(synchronize_session=False)
-
-        db.commit()
-        return {"message": "Đã xóa toàn bộ lịch sử thành công"}
-    except Exception as e:
-        db.rollback()
-        logger.exception("LỖI DATABASE khi clear all sessions: %s", e)
-        raise HTTPException(status_code=500, detail=f"Lỗi khi dọn dẹp lịch sử: {e}")
+        repository.clear_sessions(db, current_user.id)
+    except Exception as exc:
+        logger.exception("Lỗi dọn dẹp lịch sử")
+        raise HTTPException(status_code=500, detail=f"Lỗi khi dọn dẹp lịch sử: {exc}")
+    return {"message": "Đã xóa toàn bộ lịch sử thành công"}

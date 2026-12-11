@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -226,9 +227,12 @@ export function AccountSecurityTab() {
 
             {/* QR Code */}
             <div className="mx-auto w-40 h-40 rounded-xl border bg-background flex items-center justify-center shadow-sm p-2">
-              <img
+              <Image
                 src={`data:image/svg+xml;base64,${twoFA.setupData.qr_code}`}
                 alt="QR Code"
+                width={160}
+                height={160}
+                unoptimized
                 className="w-full h-full"
               />
             </div>

@@ -27,7 +27,7 @@ import {
   Check,
   FileDown,
 } from "lucide-react";
-import type { Message } from "@/hooks/use-dental-chat";
+import type { Message } from "@/lib/chat-types";
 import { exportConsultationPdf } from "@/lib/export-pdf";
 
 
@@ -50,7 +50,6 @@ const getSourceSiteLabel = (rawSource: string) => {
 // Props
 interface ChatMessageProps {
   message: Message;
-  index: number;
   isSourceOpen: boolean;
   onSourceToggle: (open: boolean) => void;
   previousMessage?: Message;
@@ -59,7 +58,6 @@ interface ChatMessageProps {
 // Chat Message Component
 export function ChatMessage({
   message,
-  index,
   isSourceOpen,
   onSourceToggle,
   previousMessage,
