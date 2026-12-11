@@ -20,9 +20,9 @@ The API creates missing SQLAlchemy tables when imported but does not migrate exi
 
 ## Production deployment
 
-The current server configuration provided for this project runs Gunicorn with `uvicorn.workers.UvicornWorker` as user `www`, one worker, and a loopback bind at `127.0.0.1:8001`. Its working directory and PID file are under `/www/wwwroot/dental-ai`; access and error logs are under `/www/wwwlogs/python/dental-ai/`. It sets `timeout=300`, `graceful_timeout=30`, `keepalive=75`, `max_requests=500`, and `max_requests_jitter=50`. The reverse proxy must forward API requests to port 8001.
+The tracked `gunicorn_conf.py` matches the working aaPanel deployment: Gunicorn runs `uvicorn.workers.UvicornWorker` as user `www`, with one worker and a loopback bind at `127.0.0.1:8001`. Its working directory and PID file are under `/www/wwwroot/dental-ai`; access and error logs are under `/www/wwwlogs/python/dental-ai/`. It sets `timeout=300`, `graceful_timeout=30`, `keepalive=75`, `max_requests=500`, and `max_requests_jitter=50`. The reverse proxy forwards API requests to port 8001.
 
-The tracked `gunicorn_conf.py` still contains older `/www/wwwroot/dental-api`, port 8000, and two-worker settings. Check the configuration on the server before deploying; copying the tracked file as-is would replace the current server settings. The `threads=1` setting does not add concurrency to the Uvicorn worker.
+On that server, use the project virtual environment and point aaPanel's Gunicorn command at `gunicorn_conf.py` with `api.main:app` as the application. Ensure the `www` user can write the configured PID and log paths. Adapt the absolute paths and bind for any other server. The `threads=1` setting does not add concurrency to the Uvicorn worker. OpenAI connection warmup is handled by the FastAPI lifespan in `api/lifespan.py`.
 
 Local development on Windows uses Uvicorn with `--reload` and port 8000. To rehearse Gunicorn behavior, use Linux, WSL, or a container with local paths and ports; do not reuse the production user, PID, or log paths on your machine. Keep frontend `NEXT_PUBLIC_API_URL` aligned with the API address in each environment.
 
