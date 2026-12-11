@@ -6,13 +6,14 @@ Nâng cấp dental_dataset.json → dental_dataset_v2.json
   - Tạo 1 câu summary cực ngắn cho mỗi bài
   - Tự động lưu tạm sau mỗi 50 bài để tránh mất dữ liệu
 
-Sử dụng: python upgrade_dataset.py
+Run from the repository root: python tools/upgrade_dataset.py
 """
 
 import json
 import os
-import sys
 import time
+import argparse
+import tempfile
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -23,19 +24,18 @@ load_dotenv()
 
 # Cấu hình
 # Input path
-INPUT_PATH = Path("data/main/crawl_dental_dataset.json")
-OUTPUT_PATH = Path("data/main/crawl_dental_dataset_v2.json")
+TOOLS_DIR = Path(__file__).resolve().parent
+INPUT_PATH = TOOLS_DIR / "data/main/crawl_dental_dataset.json"
+OUTPUT_PATH = TOOLS_DIR / "data/main/crawl_dental_dataset_v2.json"
 # Checkpoint interval
 CHECKPOINT_INTERVAL = 50
 
 # OpenAI client
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-if not OPENAI_API_KEY:
-    print("ERROR: OPENAI_API_KEY chưa được set trong .env")
-    sys.exit(1)
-client = OpenAI(api_key=OPENAI_API_KEY)
-# Model
-MODEL = os.getenv("UPGRADE_DATASET_MODEL", "gpt-4o-mini")
+def _openai_client():
+    key = os.getenv("OPENAI_API_KEY")
+    if not key:
+        raise ValueError("OPENAI_API_KEY is required for dataset upgrade")
+    return OpenAI(api_key=key)
 # System prompt
 
 SYSTEM_PROMPT = """\
@@ -56,7 +56,7 @@ KHÔNG trả về bất kỳ text nào ngoài JSON."""
 
 
 # Hàm gọi OpenAI API
-def call_openai(title: str, section: str, content: str, max_retries: int = 5) -> dict:
+def call_openai(title: str, section: str, content: str, max_retries: int = 5, client=None) -> dict:
     """Gọi OpenAI API với retry logic khi gặp lỗi mạng/rate-limit."""
     # User message
     user_msg = (
@@ -65,12 +65,13 @@ def call_openai(title: str, section: str, content: str, max_retries: int = 5) ->
         f"Nội dung:\n{content}"
     )
 
+    client = client or _openai_client()
     # Retry logic
     for attempt in range(1, max_retries + 1):
         try:
             # Gọi OpenAI API
             resp = client.chat.completions.create(
-                model=MODEL,
+                model=os.getenv("UPGRADE_DATASET_MODEL", "gpt-4o-mini"),
                 temperature=0.2,
                 response_format={"type": "json_object"},
                 messages=[
@@ -112,34 +113,56 @@ def load_existing_progress(output_path: Path) -> list[dict]:
     """Load kết quả đã xử lý trước đó (nếu có) để resume."""
     if output_path.exists():
         with open(output_path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+            if not isinstance(data, list):
+                raise ValueError(f"Expected a JSON array in {output_path}")
+            return data
     return []
 
 
 def save_checkpoint(data: list[dict], path: Path) -> None:
     # Tạo thư mục nếu không tồn tại
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+        temporary = Path(f.name)
+        try:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        except Exception:
+            f.close()
+            temporary.unlink()
+            raise
+    try:
+        temporary.replace(path)
+    except Exception:
+        temporary.unlink()
+        raise
 
 
 # Hàm chính
 def main():
+    parser = argparse.ArgumentParser(description="Upgrade a dental dataset with OpenAI")
+    parser.add_argument("--input", type=Path, default=INPUT_PATH)
+    parser.add_argument("--output", type=Path, default=OUTPUT_PATH)
+    args = parser.parse_args()
+    if not args.input.is_file():
+        parser.error(f"Input file not found: {args.input}")
+    if not os.getenv("OPENAI_API_KEY"):
+        parser.error("OPENAI_API_KEY is required for dataset upgrade")
+    input_path, output_path = args.input, args.output
     # Kiểm tra input path
-    if not INPUT_PATH.exists():
-        print(f"ERROR: Không tìm thấy {INPUT_PATH}")
-        sys.exit(1)
+    if input_path.resolve() == output_path.resolve():
+        parser.error("Input and output paths must differ")
 
     # Load dataset
-    with open(INPUT_PATH, "r", encoding="utf-8") as f:
+    with open(input_path, "r", encoding="utf-8") as f:
         dataset = json.load(f)
 
     # Tổng số bài viết
     total = len(dataset)
-    print(f"Loaded {total} tài liệu từ {INPUT_PATH}")
+    print(f"Loaded {total} tài liệu từ {input_path}")
 
     # Load kết quả đã xử lý trước đó (nếu có) để resume
-    results = load_existing_progress(OUTPUT_PATH)
+    results = load_existing_progress(output_path)
     processed_ids = {item["id"] for item in results}
 
     if results:
@@ -148,56 +171,60 @@ def main():
     skipped = 0
     pbar = tqdm(dataset, desc="Upgrading", unit="tài liệu")
 
-    for doc in pbar:
-        doc_id = doc.get("id", "")
+    client = _openai_client()
+    try:
+        for doc in pbar:
+            doc_id = doc.get("id", "")
 
-        if doc_id in processed_ids:
-            pbar.set_postfix(status="skip (đã có)")
-            continue
+            if doc_id in processed_ids:
+                pbar.set_postfix(status="skip (đã có)")
+                continue
 
-        title = doc.get("title", "")
-        section = doc.get("section", "")
-        content = doc.get("content", "")
+            title = doc.get("title", "")
+            section = doc.get("section", "")
+            content = doc.get("content", "")
 
-        result = call_openai(title, section, content)
+            result = call_openai(title, section, content, client=client)
 
-        if result is None:
-            skipped += 1
-            upgraded = {
-                "id": doc_id,
-                "title": title,
-                "section": section,
-                "summary": "",
-                "content": content,
-                "source": doc.get("source", ""),
-                "source_name": doc.get("source_name", ""),
-                "metadata": doc.get("metadata", {}),
-            }
-        else:
-            upgraded = {
-                "id": doc_id,
-                "title": title,
-                "section": section,
-                "summary": result["summary"],
-                "content": result["content_md"],
-                "source": doc.get("source", ""),
-                "source_name": doc.get("source_name", ""),
-                "metadata": doc.get("metadata", {}),
-            }
+            if result is None:
+                skipped += 1
+                upgraded = {
+                    "id": doc_id,
+                    "title": title,
+                    "section": section,
+                    "summary": "",
+                    "content": content,
+                    "source": doc.get("source", ""),
+                    "source_name": doc.get("source_name", ""),
+                    "metadata": doc.get("metadata", {}),
+                }
+            else:
+                upgraded = {
+                    "id": doc_id,
+                    "title": title,
+                    "section": section,
+                    "summary": result["summary"],
+                    "content": result["content_md"],
+                    "source": doc.get("source", ""),
+                    "source_name": doc.get("source_name", ""),
+                    "metadata": doc.get("metadata", {}),
+                }
 
-        results.append(upgraded)
-        processed_ids.add(doc_id)
+            results.append(upgraded)
+            processed_ids.add(doc_id)
 
-        if len(results) % CHECKPOINT_INTERVAL == 0:
-            save_checkpoint(results, OUTPUT_PATH)
-            pbar.set_postfix(saved=f"{len(results)}/{total}")
+            if len(results) % CHECKPOINT_INTERVAL == 0:
+                save_checkpoint(results, output_path)
+                pbar.set_postfix(saved=f"{len(results)}/{total}")
 
-    save_checkpoint(results, OUTPUT_PATH)
+        save_checkpoint(results, output_path)
+    finally:
+        client.close()
 
     print(f"\n{'=' * 60}")
     print(f"  HOÀN TẤT!")
     print(f"  Tổng: {len(results)} tài liệu  |  Bỏ qua (lỗi): {skipped}")
-    print(f"  Output: {OUTPUT_PATH}")
+    print(f"  Output: {output_path}")
     print(f"{'=' * 60}")
 
 

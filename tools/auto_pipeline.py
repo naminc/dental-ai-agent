@@ -9,18 +9,19 @@ Pipeline trích xuất dữ liệu nha khoa — hỗ trợ 2 chế độ:
 Chạy:
   python tools/auto_pipeline.py --mode raw
   python tools/auto_pipeline.py --mode crawl
-  python tools/auto_pipeline.py --mode raw  --raw-dir raw --output data/test/dental_dataset.json
-  python tools/auto_pipeline.py --mode crawl --links links/test.txt --output data/test/dental_dataset.json
+  python tools/auto_pipeline.py --mode raw  --raw-dir tools/raw --output tools/data/test/new_raw_dataset.json
+  python tools/auto_pipeline.py --mode crawl --links tools/links/test.txt --output tools/data/test/new_crawl_dataset.json
 """
 
 import os
 import json
-import sys
 import argparse
 import glob
 import time
 import re
 import unicodedata
+from pathlib import Path
+import tempfile
 
 import dotenv
 import requests
@@ -29,14 +30,14 @@ from openai import OpenAI
 
 dotenv.load_dotenv()
 
+TOOLS_DIR = Path(__file__).resolve().parent
 
-AUTO_PIPELINE_MODEL = os.getenv("AUTO_PIPELINE_MODEL", "gpt-4.1-mini")
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-if not OPENAI_API_KEY:
-    print("ERROR: OPENAI_API_KEY chưa được set trong .env")
-    sys.exit(1)
-client = OpenAI(api_key=OPENAI_API_KEY)
+def _openai_client():
+    key = os.getenv("OPENAI_API_KEY")
+    if not key:
+        raise ValueError("OPENAI_API_KEY is required for the data pipeline")
+    return OpenAI(api_key=key)
 
 # ────────────────────────────────────────────
 # Shared: GPT chunking
@@ -59,7 +60,7 @@ def _make_source_slug(source_name):
     return source_name.split(".")[0]
 
 
-def extract_dental_data_to_json(scraped_data):
+def extract_dental_data_to_json(scraped_data, client=None):
     """Gửi GPT phân tích bài viết → trả về danh sách chunks JSON (id được tự sinh trong code)."""
     print(f"  [GPT] Đang phân tích: {scraped_data['title']}")
 
@@ -91,9 +92,10 @@ Bài viết gốc:
 {scraped_data['text'][:8000]}
 """
 
+    client = client or _openai_client()
     try:
         response = client.chat.completions.create(
-            model=AUTO_PIPELINE_MODEL,
+            model=os.getenv("AUTO_PIPELINE_MODEL", "gpt-4.1-mini"),
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": "Trả về duy nhất 1 JSON object chứa key 'data' là mảng các mẩu tin y khoa. Đã lọc bỏ quảng cáo."},
@@ -171,7 +173,7 @@ def parse_raw_file(filepath):
     return articles
 
 
-def run_raw_pipeline(raw_dir, output_file):
+def run_raw_pipeline(raw_dir, output_file, client=None):
     """Đọc tất cả file .txt trong raw_dir → GPT chunking → lưu JSON."""
     txt_files = sorted(glob.glob(os.path.join(raw_dir, "*.txt")))
 
@@ -199,16 +201,20 @@ def run_raw_pipeline(raw_dir, output_file):
 
     # Load dataset cũ (nếu có)
     dataset = _load_existing_dataset(output_file)
+    processed_sources = {chunk.get("source") for chunk in dataset if isinstance(chunk, dict)}
 
     # GPT chunking từng bài
     success_count = 0
     for idx, article in enumerate(all_articles):
+        if article["url"] in processed_sources:
+            continue
         print(f"\n--- [{idx + 1}/{len(all_articles)}] {article['title'][:60]} ---")
 
-        chunks = extract_dental_data_to_json(article)
+        chunks = extract_dental_data_to_json(article, client=client)
 
         if chunks:
             dataset.extend(chunks)
+            processed_sources.add(article["url"])
             success_count += 1
             print(f"  [OK] Trích xuất {len(chunks)} chunks")
             _save_dataset(dataset, output_file)
@@ -266,7 +272,7 @@ def scrape_dental_article(url):
     return {"url": url, "title": title, "text": clean_text, "source_name": source_name}
 
 
-def run_crawl_pipeline(links_file, output_file):
+def run_crawl_pipeline(links_file, output_file, client=None):
     """Cào link → GPT chunking → lưu JSON."""
     if not os.path.exists(links_file):
         print(f"Không tìm thấy file {links_file}. Hãy tạo file này và cho link vào.")
@@ -278,19 +284,23 @@ def run_crawl_pipeline(links_file, output_file):
     print(f"Tìm thấy {len(links)} link. Bắt đầu xử lý...")
 
     dataset = _load_existing_dataset(output_file)
+    processed_sources = {chunk.get("source") for chunk in dataset if isinstance(chunk, dict)}
 
     success_count = 0
     for idx, link in enumerate(links):
+        if link in processed_sources:
+            continue
         print(f"\n--- [{idx + 1}/{len(links)}] ---")
 
         scraped_data = scrape_dental_article(link)
         if not scraped_data:
             continue
 
-        chunks = extract_dental_data_to_json(scraped_data)
+        chunks = extract_dental_data_to_json(scraped_data, client=client)
 
         if chunks:
             dataset.extend(chunks)
+            processed_sources.add(link)
             success_count += 1
             print(f"  [OK] Trích xuất {len(chunks)} chunks")
             _save_dataset(dataset, output_file)
@@ -310,12 +320,11 @@ def _load_existing_dataset(output_file):
     """Load dataset cũ (nếu có) để nối tiếp."""
     dataset = []
     if os.path.exists(output_file):
-        try:
-            with open(output_file, "r", encoding="utf-8") as f:
-                dataset = json.load(f)
-            print(f"Đã load {len(dataset)} chunks cũ từ {output_file}")
-        except (json.JSONDecodeError, ValueError):
-            pass
+        with open(output_file, "r", encoding="utf-8") as f:
+            dataset = json.load(f)
+        if not isinstance(dataset, list):
+            raise ValueError(f"Expected a JSON array in {output_file}")
+        print(f"Đã load {len(dataset)} chunks cũ từ {output_file}")
     return dataset
 
 
@@ -324,8 +333,19 @@ def _save_dataset(dataset, output_file):
     dir_name = os.path.dirname(output_file)
     if dir_name:
         os.makedirs(dir_name, exist_ok=True)
-    with open(output_file, "w", encoding="utf-8") as f:
-        json.dump(dataset, f, ensure_ascii=False, indent=2)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=dir_name or ".", delete=False) as f:
+        temporary = f.name
+        try:
+            json.dump(dataset, f, ensure_ascii=False, indent=2)
+        except Exception:
+            f.close()
+            os.unlink(temporary)
+            raise
+    try:
+        os.replace(temporary, output_file)
+    except Exception:
+        os.unlink(temporary)
+        raise
 
 
 def _print_summary(success_count, total, output_file, total_chunks):
@@ -346,8 +366,8 @@ def main():
             "Ví dụ:\n"
             "  python tools/auto_pipeline.py --mode raw\n"
             "  python tools/auto_pipeline.py --mode crawl\n"
-            "  python tools/auto_pipeline.py --mode raw  --raw-dir raw --output data/main/dental_dataset.json\n"
-            "  python tools/auto_pipeline.py --mode crawl --links links/test.txt\n"
+            "  python tools/auto_pipeline.py --mode raw --raw-dir tools/raw --output tools/data/test/new_raw_dataset.json\n"
+            "  python tools/auto_pipeline.py --mode crawl --links tools/links/test.txt\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -360,34 +380,45 @@ def main():
     )
     parser.add_argument(
         "--raw-dir",
-        default="raw",
-        help="Thư mục chứa file .txt (chỉ dùng với --mode raw, mặc định: raw)",
+        default=str(TOOLS_DIR / "raw"),
+        help="Directory of .txt files (default: tools/raw)",
     )
     parser.add_argument(
         "--links",
-        default="links/test.txt",
-        help="File chứa danh sách link (chỉ dùng với --mode crawl, mặc định: links/test.txt)",
+        default=str(TOOLS_DIR / "links" / "test.txt"),
+        help="Link list (default: tools/links/test.txt)",
     )
     parser.add_argument(
         "--output",
-        default="data/test/dental_dataset.json",
-        help="File output JSON (mặc định: data/test/dental_dataset.json)",
+        default=str(TOOLS_DIR / "data" / "test" / "dental_dataset.json"),
+        help="JSON checkpoint (default: tools/data/test/dental_dataset.json)",
     )
 
     args = parser.parse_args()
+
+    if not os.getenv("OPENAI_API_KEY"):
+        parser.error("OPENAI_API_KEY is required for the data pipeline")
+    if args.mode == "raw" and not list(Path(args.raw_dir).glob("*.txt")):
+        parser.error(f"No .txt input files found in {args.raw_dir}")
+    if args.mode == "crawl" and not Path(args.links).is_file():
+        parser.error(f"Links file not found: {args.links}")
 
     print(f"\n{'=' * 50}")
     print(f"  CHẾ ĐỘ: {args.mode.upper()}")
     print(f"  OUTPUT:  {args.output}")
 
-    if args.mode == "raw":
-        print(f"  RAW DIR: {args.raw_dir}")
-        print(f"{'=' * 50}\n")
-        run_raw_pipeline(args.raw_dir, args.output)
-    else:
-        print(f"  LINKS:   {args.links}")
-        print(f"{'=' * 50}\n")
-        run_crawl_pipeline(args.links, args.output)
+    client = _openai_client()
+    try:
+        if args.mode == "raw":
+            print(f"  RAW DIR: {args.raw_dir}")
+            print(f"{'=' * 50}\n")
+            run_raw_pipeline(args.raw_dir, args.output, client=client)
+        else:
+            print(f"  LINKS:   {args.links}")
+            print(f"{'=' * 50}\n")
+            run_crawl_pipeline(args.links, args.output, client=client)
+    finally:
+        client.close()
 
 
 if __name__ == "__main__":

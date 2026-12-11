@@ -1,5 +1,6 @@
-import os
 import time
+import argparse
+from pathlib import Path
 from ddgs import DDGS
 
 # Các domain ưu tiên lấy bài viết nha khoa
@@ -63,11 +64,18 @@ SKIP_PATTERNS = ["/tag/", "/category/", "/page/", "/author/", "/search/", "?s=",
 
 
 # Hàm lấy links
-def get_links(num_results_per_query=30, output_file="tools/links.txt"):
+DEFAULT_OUTPUT = Path(__file__).resolve().parent / "links" / "test2.txt"
+
+
+def get_links(num_results_per_query=30, output_file=DEFAULT_OUTPUT, overwrite=False):
+    output_file = Path(output_file)
+    if output_file.exists() and not overwrite:
+        raise FileExistsError(f"Output already exists: {output_file}; pass --overwrite to replace it")
     # Danh sách links
     all_links = []
     # Danh sách links đã xử lý
     seen = set()
+    failed_queries = 0
 
     # Tự động tạo ma trận tìm kiếm (Domain x Keyword)
     queries = []
@@ -113,16 +121,18 @@ def get_links(num_results_per_query=30, output_file="tools/links.txt"):
                 print(f"  => Lấy được {count} link\n")
 
             except Exception as e:
+                failed_queries += 1
                 print(f"  Lỗi với query '{query}': {e}\n")
 
             # Nghỉ 3 giây giữa các lần query để tránh bị DuckDuckGo block IP
             time.sleep(3)
 
+    if failed_queries == len(queries):
+        raise RuntimeError("All link searches failed; no output was written")
+
     # Ghi kết quả ra file
-    dir_name = os.path.dirname(output_file)
-    if dir_name:
-        os.makedirs(dir_name, exist_ok=True)
-    with open(output_file, "w", encoding="utf-8") as f:
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_file, "x" if not overwrite else "w", encoding="utf-8") as f:
         for link in all_links:
             f.write(link + "\n")
 
@@ -130,4 +140,9 @@ def get_links(num_results_per_query=30, output_file="tools/links.txt"):
 
 
 if __name__ == "__main__":
-    get_links(num_results_per_query=30, output_file="links/test2.txt")
+    parser = argparse.ArgumentParser(description="Collect dental article links")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--num-results", type=int, default=30)
+    parser.add_argument("--overwrite", action="store_true")
+    args = parser.parse_args()
+    get_links(args.num_results, args.output, args.overwrite)
