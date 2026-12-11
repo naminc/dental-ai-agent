@@ -1,5 +1,5 @@
-# Chạy Ollama
-start_ollama.bat
+# Local chat model, if LLM_ENGINE=local (separate terminal)
+ollama serve
 
-# Chạy FastAPI
-uvicorn api.main:app --reload
+# API (run from the repository root)
+uvicorn api.main:app --reload --host 127.0.0.1 --port 8000

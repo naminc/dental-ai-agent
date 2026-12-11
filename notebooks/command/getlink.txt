@@ -1,3 +1,2 @@
-# Chạy Crawl link bài viết
-cd tools
-python get_links.py
+# Link collection (run from the repository root; writes links/test2.txt)
+python tools/get_links.py

@@ -1,3 +1,4 @@
-# Upgrade Dataset
-cd tools
-python upgrade_dataset.py
+# Optional dataset upgrade; run from the repository root.
+# Requires OPENAI_API_KEY and data/main/crawl_dental_dataset.json.
+# Writes data/main/crawl_dental_dataset_v2.json.
+python tools/upgrade_dataset.py

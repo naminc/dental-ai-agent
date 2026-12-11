@@ -1,10 +1,10 @@
 ============================================================
-  BỘ CÂU HỎI TEST HỆ THỐNG RAG NHA KHOA
-  56 chủ đề • 120+ câu hỏi • Phân loại theo nhóm bệnh lý
+DENTAL RAG MANUAL QUESTION SET
+Organized by dental topic; tests retrieval, answer quality, and edge cases.
 ============================================================
 
 ------------------------------------------------------------
-NHÓM 1: SÂU RĂNG & CÁC BIẾN THỂ
+GROUP 1: TOOTH DECAY AND VARIANTS
 ------------------------------------------------------------
 Sâu răng là gì và nguyên nhân gây ra?
 Triệu chứng sâu răng giai đoạn đầu?
@@ -40,7 +40,7 @@ Sâu răng ở người lớn khác trẻ em thế nào?
 Sâu răng độ 4 có giữ được răng không?
 
 ------------------------------------------------------------
-NHÓM 2: VIÊM NƯỚU & NHA CHU
+GROUP 2: GINGIVITIS AND PERIODONTITIS
 ------------------------------------------------------------
 Viêm nướu là gì?
 Triệu chứng viêm nướu răng?
@@ -67,7 +67,7 @@ Chảy máu chân răng là dấu hiệu bệnh gì?
 Sâu răng và viêm nướu có liên quan nhau không?
 
 ------------------------------------------------------------
-NHÓM 3: CẤY GHÉP IMPLANT
+GROUP 3: DENTAL IMPLANTS
 ------------------------------------------------------------
 Cấy ghép implant là gì?
 Quy trình cấy ghép implant gồm mấy bước?
@@ -80,7 +80,7 @@ Sau khi cấy implant cần kiêng gì?
 Trồng răng implant mất bao lâu?
 
 ------------------------------------------------------------
-NHÓM 4: NIỀNG RĂNG & CHỈNH NHA
+GROUP 4: BRACES AND ORTHODONTICS
 ------------------------------------------------------------
 Niềng răng là gì?
 Quy trình niềng răng tổng quát?
@@ -94,7 +94,7 @@ Cách chăm sóc răng khi đang niềng?
 Niềng răng xong có bị xô lại không?
 
 ------------------------------------------------------------
-NHÓM 5: RĂNG SỨ & THẨM MỸ
+GROUP 5: CROWNS AND COSMETIC DENTISTRY
 ------------------------------------------------------------
 Bọc răng sứ là gì?
 Quy trình bọc răng sứ gồm mấy bước?
@@ -107,7 +107,7 @@ Răng ố vàng làm trắng bằng cách nào?
 Tẩy trắng răng có hại men răng không?
 
 ------------------------------------------------------------
-NHÓM 6: NHỔ RĂNG & RĂNG KHÔN
+GROUP 6: EXTRACTION AND WISDOM TEETH
 ------------------------------------------------------------
 Khi nào cần nhổ răng?
 Nhổ răng có đau không?
@@ -120,7 +120,7 @@ Nhổ răng khôn có nguy hiểm không?
 Chi phí nhổ răng khôn mọc ngầm?
 
 ------------------------------------------------------------
-NHÓM 7: TRÁM RĂNG
+GROUP 7: FILLINGS
 ------------------------------------------------------------
 Trám răng là gì?
 Các loại vật liệu trám răng?
@@ -130,7 +130,7 @@ Trám răng bao lâu thì ăn được?
 Răng trám bị vỡ phải làm sao?
 
 ------------------------------------------------------------
-NHÓM 8: VIÊM TỦY & ÁP XE
+GROUP 8: PULPITIS AND ABSCESS
 ------------------------------------------------------------
 Viêm tủy răng là gì?
 Triệu chứng viêm tủy răng?
@@ -144,7 +144,7 @@ Viêm tủy răng có nguy hiểm không?
 Viêm chân răng có mủ xử lý ra sao?
 
 ------------------------------------------------------------
-NHÓM 9: HÔI MIỆNG & VỆ SINH RĂNG MIỆNG
+GROUP 9: BAD BREATH AND ORAL HYGIENE
 ------------------------------------------------------------
 Nguyên nhân gây hôi miệng?
 Cách trị hôi miệng hiệu quả?
@@ -158,7 +158,7 @@ Cạo lưỡi có cần thiết không?
 Cách cạo lưỡi đúng?
 
 ------------------------------------------------------------
-NHÓM 10: CÁC BỆNH LÝ KHÁC
+GROUP 10: OTHER DENTAL CONDITIONS
 ------------------------------------------------------------
 Cao răng là gì và có cần lấy không?
 Lấy cao răng có đau không?
@@ -178,7 +178,7 @@ Viêm họng hạt có liên quan đến răng miệng không?
 Viêm tuyến nước bọt triệu chứng gì?
 
 ------------------------------------------------------------
-NHÓM 11: RĂNG GIẢ
+GROUP 11: DENTURES
 ------------------------------------------------------------
 Răng giả tháo lắp có tốt không?
 So sánh răng giả tháo lắp và implant?
@@ -186,7 +186,7 @@ Chi phí làm răng giả tháo lắp?
 Cách vệ sinh răng giả tháo lắp?
 
 ------------------------------------------------------------
-NHÓM 12: CÂU HỎI TỔNG HỢP / EDGE CASE
+GROUP 12: MIXED QUESTIONS AND EDGE CASES
 ------------------------------------------------------------
 Bệnh răng miệng phổ biến nhất là gì?
 Bao lâu nên khám nha khoa định kỳ?
@@ -197,6 +197,6 @@ Trẻ em bao nhiêu tuổi nên đi khám nha khoa?
 Thói quen nào gây hại cho răng nhất?
 
 ============================================================
-  TỔNG: 120+ câu hỏi | 12 nhóm chủ đề
-  Dùng để test: RAG retrieval, prompt quality, edge cases
+12 topic groups
+Use to assess retrieval, answer quality, and edge cases.
 ============================================================

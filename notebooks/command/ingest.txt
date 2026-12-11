@@ -1,5 +1,5 @@
-# Local engine (mặc định sử dụng Ollama trên máy)
+# Build the index for the engine selected by EMBEDDING_ENGINE in .env
+# Run from the repository root.
 python -m src.retriever.ingest --engine local
-
-# OpenAI engine (cần OPENAI_API_KEY)
+# Or, when OPENAI_API_KEY is configured:
 python -m src.retriever.ingest --engine openai

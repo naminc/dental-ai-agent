@@ -1,2 +1,2 @@
-# Kích hoạt môi trường độc lập .venv
-d:\DA14_AI_Dental_Agent\.venv\Scripts\Activate.ps1
+# Activate the virtual environment from the repository root (PowerShell)
+.\.venv\Scripts\Activate.ps1
